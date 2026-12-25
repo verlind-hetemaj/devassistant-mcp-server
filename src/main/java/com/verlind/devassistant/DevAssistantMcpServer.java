@@ -108,10 +108,30 @@ public final class DevAssistantMcpServer {
 
     private static long requiredLong(Map<String, Object> args, String key) {
         Object value = args.get(key);
-        if (!(value instanceof Number number) || number.longValue() <= 0) {
-            throw new IllegalArgumentException("'" + key + "' must be a positive integer.");
+
+        if (!(value instanceof Number number)) {
+            throw new IllegalArgumentException(
+                    "'" + key + "' must be a positive integer."
+            );
         }
-        return number.longValue();
+
+        try {
+            long result = new java.math.BigDecimal(number.toString())
+                    .longValueExact();
+
+            if (result <= 0) {
+                throw new IllegalArgumentException(
+                        "'" + key + "' must be a positive integer."
+                );
+            }
+
+            return result;
+
+        } catch (NumberFormatException | ArithmeticException e) {
+            throw new IllegalArgumentException(
+                    "'" + key + "' must be a valid positive integer."
+            );
+        }
     }
 
     private static CallToolResult createProject(Map<String, Object> args) {
@@ -187,13 +207,39 @@ public final class DevAssistantMcpServer {
                 "FROM tasks t JOIN projects p ON p.id=t.project_id WHERE 1=1");
         Object projectId = args.get("project_id");
         Object status = args.get("status");
-        if (projectId instanceof Number) sql.append(" AND t.project_id=?");
-        if (status instanceof String) sql.append(" AND t.status=?");
+        Long validatedProjectId = null;
+        String validatedStatus = null;
+        if (projectId != null) {
+            validatedProjectId = requiredLong(args, "project_id");
+        }
+        if (status != null) {
+            if (!(status instanceof String value)) {
+                return error("Status must be a string.");
+            }
+
+            validatedStatus = value.trim().toUpperCase();
+
+            if (!List.of("TODO", "IN_PROGRESS", "DONE")
+                    .contains(validatedStatus)) {
+                return error("Invalid task status.");
+            }
+        }
+        if (validatedProjectId != null) {
+            sql.append(" AND t.project_id=?");
+        }
+        if (validatedStatus != null) {
+            sql.append(" AND t.status=?");
+        }
         sql.append(" ORDER BY t.created_at DESC, t.id DESC");
-        try (Connection c = Database.connect(); PreparedStatement ps = c.prepareStatement(sql.toString())) {
+        try (Connection c = Database.connect();
+             PreparedStatement ps = c.prepareStatement(sql.toString())) {
             int index = 1;
-            if (projectId instanceof Number number) ps.setLong(index++, number.longValue());
-            if (status instanceof String value) ps.setString(index, value.toUpperCase());
+            if (validatedProjectId != null) {
+                ps.setLong(index++, validatedProjectId);
+            }
+            if (validatedStatus != null) {
+                ps.setString(index, validatedStatus);
+            }
             try (ResultSet rs = ps.executeQuery()) {
                 StringBuilder out = new StringBuilder("Tasks:\n");
                 boolean found = false;
@@ -270,7 +316,18 @@ public final class DevAssistantMcpServer {
 
     private static String optionalString(Map<String, Object> args, String key) {
         Object value = args.get(key);
-        return value == null ? null : value.toString().trim();
+
+        if (value == null) {
+            return null;
+        }
+
+        if (!(value instanceof String text)) {
+            throw new IllegalArgumentException(
+                    "'" + key + "' must be a string."
+            );
+        }
+
+        return text.trim();
     }
 
     private static String nullSafe(String value) { return value == null ? "" : value; }
