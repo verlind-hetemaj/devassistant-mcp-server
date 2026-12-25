@@ -151,7 +151,8 @@ public final class DevAssistantMcpServer {
         } catch (IllegalArgumentException e) {
             return error(e.getMessage());
         } catch (SQLException e) {
-            return error("Could not create project. Check that the name is unique. Details: " + e.getMessage());
+            System.err.println("Database error while creating project: " + e.getMessage());
+            return error("Could not create project. Please check the input and try again.");
         }
     }
 
@@ -168,7 +169,8 @@ public final class DevAssistantMcpServer {
             }
             return text(found ? out.toString() : "No projects yet. Use create_project to add one.");
         } catch (SQLException e) {
-            return error("Could not list projects: " + e.getMessage());
+            System.err.println("Database error while creating project: " + e.getMessage());
+            return error("Could not create project. Please check the input and try again.");
         }
     }
 
@@ -198,7 +200,8 @@ public final class DevAssistantMcpServer {
         } catch (IllegalArgumentException e) {
             return error(e.getMessage());
         } catch (SQLException e) {
-            return error("Could not create task: " + e.getMessage());
+            System.err.println("Database error while creating project: " + e.getMessage());
+            return error("Could not create project. Please check the input and try again.");
         }
     }
 
@@ -252,7 +255,8 @@ public final class DevAssistantMcpServer {
                 return text(found ? out.toString() : "No tasks matched the filters.");
             }
         } catch (SQLException e) {
-            return error("Could not list tasks: " + e.getMessage());
+            System.err.println("Database error while creating project: " + e.getMessage());
+            return error("Could not create project. Please check the input and try again.");
         }
     }
 
@@ -270,7 +274,8 @@ public final class DevAssistantMcpServer {
         } catch (IllegalArgumentException e) {
             return error(e.getMessage());
         } catch (SQLException e) {
-            return error("Could not update task: " + e.getMessage());
+            System.err.println("Database error while creating project: " + e.getMessage());
+            return error("Could not create project. Please check the input and try again.");
         }
     }
 
@@ -303,7 +308,8 @@ public final class DevAssistantMcpServer {
         } catch (IllegalArgumentException e) {
             return error(e.getMessage());
         } catch (SQLException e) {
-            return error("Could not create project summary: " + e.getMessage());
+            System.err.println("Database error while creating project: " + e.getMessage());
+            return error("Could not create project. Please check the input and try again.");
         }
     }
 
