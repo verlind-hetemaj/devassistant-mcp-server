@@ -9,7 +9,7 @@ import java.sql.Statement;
 public final class Database {
     private static final String URL = System.getenv().getOrDefault(
             "DEVASSISTANT_DB_URL",
-            "jdbc:h2:file:C:/Users/Verlind/Desktop/devassistant-mcp-server/data/devassistant;AUTO_SERVER=TRUE");
+            "jdbc:h2:file:./data/devassistant;AUTO_SERVER=TRUE");
     private static final String USER = System.getenv().getOrDefault("DEVASSISTANT_DB_USER", "sa");
     private static final String PASSWORD = System.getenv().getOrDefault("DEVASSISTANT_DB_PASSWORD", "");
 
