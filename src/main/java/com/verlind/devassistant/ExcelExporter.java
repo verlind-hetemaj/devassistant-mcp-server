@@ -65,42 +65,95 @@ public final class ExcelExporter {
             put(zip, "xl/_rels/workbook.xml.rels", "<Relationships xmlns=\"" + ns + "package/2006/relationships\">"
                     + rel("rId1", "worksheet", "worksheets/sheet1.xml")
                     + rel("rId2", "styles", "styles.xml") + "</Relationships>");
-            // Style 0: wrapped text. Style 1: bold, wrapped header.
+            // Styles: 0 default, 1 blue header, 2 text, 3 centred, 4 shaded text, 5 shaded centred.
+            String left = "<alignment vertical=\"center\" wrapText=\"1\"/></xf>";
+            String center = "<alignment horizontal=\"center\" vertical=\"center\" wrapText=\"1\"/></xf>";
+            String xf = "<xf borderId=\"1\" applyBorder=\"1\" applyAlignment=\"1\" applyFont=\"1\" applyFill=\"1\" ";
             put(zip, "xl/styles.xml", "<styleSheet xmlns=\"" + ns + "spreadsheetml/2006/main\">"
                     + "<fonts count=\"2\"><font><sz val=\"11\"/><name val=\"Arial\"/></font>"
-                    + "<font><b/><sz val=\"11\"/><name val=\"Arial\"/></font></fonts>"
-                    + "<fills count=\"2\"><fill><patternFill patternType=\"none\"/></fill>"
-                    + "<fill><patternFill patternType=\"gray125\"/></fill></fills>"
-                    + "<borders count=\"1\"><border/></borders>"
-                    + "<cellStyleXfs count=\"1\"><xf/></cellStyleXfs><cellXfs count=\"2\">"
-                    + "<xf applyAlignment=\"1\"><alignment vertical=\"top\" wrapText=\"1\"/></xf>"
-                    + "<xf fontId=\"1\" applyFont=\"1\" applyAlignment=\"1\"><alignment vertical=\"top\" wrapText=\"1\"/></xf>"
-                    + "</cellXfs></styleSheet>");
+                    + "<font><b/><sz val=\"12\"/><color rgb=\"FFFFFFFF\"/><name val=\"Arial\"/></font></fonts>"
+                    + "<fills count=\"4\"><fill><patternFill patternType=\"none\"/></fill>"
+                    + "<fill><patternFill patternType=\"gray125\"/></fill>" + solid("FF1F4E9E") + solid("FFEAF1FB")
+                    + "</fills><borders count=\"2\"><border/><border>" + side("left") + side("right")
+                    + side("top") + side("bottom") + "</border></borders>"
+                    + "<cellStyleXfs count=\"1\"><xf/></cellStyleXfs><cellXfs count=\"6\"><xf/>"
+                    + xf + "fontId=\"1\" fillId=\"2\">" + center
+                    + xf + ">" + left + xf + ">" + center
+                    + xf + "fillId=\"3\">" + left + xf + "fillId=\"3\">" + center
+                    + "</cellXfs><dxfs count=\"3\">" + dxf("FFC6EFCE") + dxf("FFFFEB9C") + dxf("FFFCE4D6")
+                    + "</dxfs></styleSheet>");
 
-            StringBuilder sheet = new StringBuilder("<worksheet xmlns=\"" + ns + "spreadsheetml/2006/main\"><cols>");
-            int[] widths = {8, 45, 80, 14, 16};
+            StringBuilder sheet = new StringBuilder("<worksheet xmlns=\"" + ns + "spreadsheetml/2006/main\">"
+                    + "<sheetViews><sheetView workbookViewId=\"0\"><pane ySplit=\"1\" topLeftCell=\"A2\" "
+                    + "state=\"frozen\"/></sheetView></sheetViews><cols>");
+            // Each column is as wide as its longest text, up to a limit; longer text wraps.
+            int[] max = {8, 40, 70, 14, 16};
+            int[] widths = new int[5];
+            for (int col = 0; col < 5; col++) {
+                int longest = 6;
+                for (String[] row : rows) longest = Math.max(longest, row[col] == null ? 0 : row[col].length());
+                widths[col] = Math.min(max[col], longest + 4);
+            }
             for (int i = 0; i < widths.length; i++) {
                 sheet.append("<col min=\"").append(i + 1).append("\" max=\"").append(i + 1)
                      .append("\" width=\"").append(widths[i]).append("\" customWidth=\"1\"/>");
             }
             sheet.append("</cols><sheetData>");
             for (int r = 0; r < rows.size(); r++) {
-                sheet.append("<row r=\"").append(r + 1).append("\">");
+                int lines = 1;
+                for (int col = 0; col < 5; col++) lines = Math.max(lines, lines(rows.get(r)[col], widths[col]));
+                sheet.append("<row r=\"").append(r + 1).append("\" ht=\"").append(lines * 15 + 8)
+                     .append("\" customHeight=\"1\">");
                 for (int col = 0; col < 5; col++) {
                     // Inline strings are never evaluated as formulas.
                     sheet.append("<c r=\"").append((char) ('A' + col)).append(r + 1)
-                         .append("\" t=\"inlineStr\" s=\"").append(r == 0 ? 1 : 0)
+                         .append("\" t=\"inlineStr\" s=\"").append(style(r, col))
                          .append("\"><is><t xml:space=\"preserve\">").append(escape(rows.get(r)[col]))
                          .append("</t></is></c>");
                 }
                 sheet.append("</row>");
             }
-            sheet.append("</sheetData><dataValidations count=\"1\">")
+            sheet.append("</sheetData><autoFilter ref=\"A1:E").append(rows.size()).append("\"/>")
+                 .append("<conditionalFormatting sqref=\"E2:E").append(rows.size()).append("\">");
+            String[] states = {"Done", "In Progress", "To-Do"};
+            for (int i = 0; i < states.length; i++) {
+                sheet.append("<cfRule type=\"cellIs\" operator=\"equal\" dxfId=\"").append(i)
+                     .append("\" priority=\"").append(i + 1).append("\"><formula>\"").append(states[i])
+                     .append("\"</formula></cfRule>");
+            }
+            sheet.append("</conditionalFormatting><dataValidations count=\"1\">")
                  .append("<dataValidation type=\"list\" showErrorMessage=\"1\" sqref=\"E2:E").append(rows.size())
                  .append("\"><formula1>\"To-Do,In Progress,Done\"</formula1></dataValidation>")
                  .append("</dataValidations></worksheet>");
             put(zip, "xl/worksheets/sheet1.xml", sheet.toString());
         }
+    }
+
+    private static int style(int row, int col) {
+        if (row == 0) return 1;
+        boolean centred = col == 0 || col >= 3;
+        return (row % 2 == 0 ? 4 : 2) + (centred ? 1 : 0);
+    }
+
+    private static int lines(String value, int width) {
+        if (value == null) return 1;
+        int total = 0;
+        for (String part : value.split("\\R", -1)) {
+            total += Math.max(1, (int) Math.ceil(part.length() / Math.max(1.0, width - 4)));
+        }
+        return total;
+    }
+
+    private static String solid(String rgb) {
+        return "<fill><patternFill patternType=\"solid\"><fgColor rgb=\"" + rgb + "\"/></patternFill></fill>";
+    }
+
+    private static String side(String name) {
+        return "<" + name + " style=\"thin\"><color rgb=\"FF9DB7DD\"/></" + name + ">";
+    }
+
+    private static String dxf(String rgb) {
+        return "<dxf><fill><patternFill><bgColor rgb=\"" + rgb + "\"/></patternFill></fill></dxf>";
     }
 
     private static String rel(String id, String kind, String target) {
