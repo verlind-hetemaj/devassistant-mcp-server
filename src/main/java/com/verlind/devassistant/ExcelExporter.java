@@ -33,22 +33,30 @@ public final class ExcelExporter {
                         case "IN_PROGRESS" -> "In Progress";
                         default -> "To-Do";
                     };
-                    rows.add(new String[]{String.valueOf(rs.getLong("id")), rs.getString("title"),
+                    rows.add(new String[]{String.valueOf(rows.size()), rs.getString("title"),
                             rs.getString("description"), rs.getString("priority"), status});
                 }
             }
         }
         if (rows.size() == 1) throw new IllegalArgumentException("Project has no tasks or does not exist.");
 
+        String title;
+        try (PreparedStatement ps = c.prepareStatement("SELECT name FROM projects WHERE id=?")) {
+            ps.setLong(1, projectId);
+            try (ResultSet rs = ps.executeQuery()) {
+                rs.next();
+                title = rs.getString(1);
+            }
+        }
         Path downloads = Path.of(System.getProperty("user.home"), "Downloads");
         Files.createDirectories(downloads);
         String stamp = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss"));
         Path file = downloads.resolve("devassistant-project-" + projectId + "-" + stamp + ".xlsx");
-        write(file, rows);
+        write(file, rows, title);
         return file;
     }
 
-    private static void write(Path file, List<String[]> rows) throws IOException {
+    private static void write(Path file, List<String[]> rows, String title) throws IOException {
         String ns = "http://schemas.openxmlformats.org/";
         String type = "application/vnd.openxmlformats-officedocument.spreadsheetml.";
         try (OutputStream out = Files.newOutputStream(file); ZipOutputStream zip = new ZipOutputStream(out)) {
@@ -70,21 +78,23 @@ public final class ExcelExporter {
             String center = "<alignment horizontal=\"center\" vertical=\"center\" wrapText=\"1\"/></xf>";
             String xf = "<xf borderId=\"1\" applyBorder=\"1\" applyAlignment=\"1\" applyFont=\"1\" applyFill=\"1\" ";
             put(zip, "xl/styles.xml", "<styleSheet xmlns=\"" + ns + "spreadsheetml/2006/main\">"
-                    + "<fonts count=\"2\"><font><sz val=\"11\"/><name val=\"Arial\"/></font>"
-                    + "<font><b/><sz val=\"12\"/><color rgb=\"FFFFFFFF\"/><name val=\"Arial\"/></font></fonts>"
+                    + "<fonts count=\"3\"><font><sz val=\"11\"/><name val=\"Arial\"/></font>"
+                    + "<font><b/><sz val=\"12\"/><color rgb=\"FFFFFFFF\"/><name val=\"Arial\"/></font>"
+                    + "<font><b/><sz val=\"18\"/><color rgb=\"FF1F4E9E\"/><name val=\"Arial\"/></font></fonts>"
                     + "<fills count=\"4\"><fill><patternFill patternType=\"none\"/></fill>"
                     + "<fill><patternFill patternType=\"gray125\"/></fill>" + solid("FF1F4E9E") + solid("FFEAF1FB")
                     + "</fills><borders count=\"2\"><border/><border>" + side("left") + side("right")
                     + side("top") + side("bottom") + "</border></borders>"
-                    + "<cellStyleXfs count=\"1\"><xf/></cellStyleXfs><cellXfs count=\"6\"><xf/>"
+                    + "<cellStyleXfs count=\"1\"><xf/></cellStyleXfs><cellXfs count=\"7\"><xf/>"
                     + xf + "fontId=\"1\" fillId=\"2\">" + center
                     + xf + ">" + left + xf + ">" + center
                     + xf + "fillId=\"3\">" + left + xf + "fillId=\"3\">" + center
+                    + xf + "fontId=\"2\" fillId=\"3\">" + center
                     + "</cellXfs><dxfs count=\"3\">" + dxf("FFC6EFCE") + dxf("FFFFEB9C") + dxf("FFFCE4D6")
                     + "</dxfs></styleSheet>");
 
             StringBuilder sheet = new StringBuilder("<worksheet xmlns=\"" + ns + "spreadsheetml/2006/main\">"
-                    + "<sheetViews><sheetView workbookViewId=\"0\"><pane ySplit=\"1\" topLeftCell=\"A2\" "
+                    + "<sheetViews><sheetView workbookViewId=\"0\"><pane ySplit=\"2\" topLeftCell=\"A3\" "
                     + "state=\"frozen\"/></sheetView></sheetViews><cols>");
             // Each column is as wide as its longest text, up to a limit; longer text wraps.
             int[] max = {8, 40, 70, 14, 16};
@@ -98,23 +108,29 @@ public final class ExcelExporter {
                 sheet.append("<col min=\"").append(i + 1).append("\" max=\"").append(i + 1)
                      .append("\" width=\"").append(widths[i]).append("\" customWidth=\"1\"/>");
             }
-            sheet.append("</cols><sheetData>");
+            sheet.append("</cols><sheetData><row r=\"1\" ht=\"36\" customHeight=\"1\">");
+            for (int col = 0; col < 5; col++) {
+                sheet.append("<c r=\"").append((char) ('A' + col)).append("1\" t=\"inlineStr\" s=\"6\"><is><t>")
+                     .append(col == 0 ? escape(title) : "").append("</t></is></c>");
+            }
+            sheet.append("</row>");
             for (int r = 0; r < rows.size(); r++) {
                 int lines = 1;
                 for (int col = 0; col < 5; col++) lines = Math.max(lines, lines(rows.get(r)[col], widths[col]));
-                sheet.append("<row r=\"").append(r + 1).append("\" ht=\"").append(Math.min(409, lines * 15 + 8))
+                sheet.append("<row r=\"").append(r + 2).append("\" ht=\"").append(Math.min(409, lines * 15 + 8))
                      .append("\" customHeight=\"1\">");
                 for (int col = 0; col < 5; col++) {
                     // Inline strings are never evaluated as formulas.
-                    sheet.append("<c r=\"").append((char) ('A' + col)).append(r + 1)
+                    sheet.append("<c r=\"").append((char) ('A' + col)).append(r + 2)
                          .append("\" t=\"inlineStr\" s=\"").append(style(r, col))
                          .append("\"><is><t xml:space=\"preserve\">").append(escape(rows.get(r)[col]))
                          .append("</t></is></c>");
                 }
                 sheet.append("</row>");
             }
-            sheet.append("</sheetData><autoFilter ref=\"A1:E").append(rows.size()).append("\"/>")
-                 .append("<conditionalFormatting sqref=\"E2:E").append(rows.size()).append("\">");
+            sheet.append("</sheetData><autoFilter ref=\"A2:E").append(rows.size() + 1).append("\"/>")
+                 .append("<mergeCells count=\"1\"><mergeCell ref=\"A1:E1\"/></mergeCells>")
+                 .append("<conditionalFormatting sqref=\"E3:E").append(rows.size() + 1).append("\">");
             String[] states = {"Done", "In Progress", "To-Do"};
             for (int i = 0; i < states.length; i++) {
                 sheet.append("<cfRule type=\"cellIs\" operator=\"equal\" dxfId=\"").append(i)
@@ -122,7 +138,7 @@ public final class ExcelExporter {
                      .append("\"</formula></cfRule>");
             }
             sheet.append("</conditionalFormatting><dataValidations count=\"1\">")
-                 .append("<dataValidation type=\"list\" showErrorMessage=\"1\" sqref=\"E2:E").append(rows.size())
+                 .append("<dataValidation type=\"list\" showErrorMessage=\"1\" sqref=\"E3:E").append(rows.size() + 1)
                  .append("\"><formula1>\"To-Do,In Progress,Done\"</formula1></dataValidation>")
                  .append("</dataValidations></worksheet>");
             put(zip, "xl/worksheets/sheet1.xml", sheet.toString());
