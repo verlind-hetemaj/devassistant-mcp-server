@@ -102,7 +102,7 @@ public final class ExcelExporter {
             for (int r = 0; r < rows.size(); r++) {
                 int lines = 1;
                 for (int col = 0; col < 5; col++) lines = Math.max(lines, lines(rows.get(r)[col], widths[col]));
-                sheet.append("<row r=\"").append(r + 1).append("\" ht=\"").append(lines * 15 + 8)
+                sheet.append("<row r=\"").append(r + 1).append("\" ht=\"").append(Math.min(409, lines * 15 + 8))
                      .append("\" customHeight=\"1\">");
                 for (int col = 0; col < 5; col++) {
                     // Inline strings are never evaluated as formulas.
