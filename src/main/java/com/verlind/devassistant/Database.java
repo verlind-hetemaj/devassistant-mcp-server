@@ -4,12 +4,44 @@ import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 /** Owns the local H2 database used by the MCP tools. */
 public final class Database {
-    private static final String URL = System.getenv().getOrDefault(
-            "DEVASSISTANT_DB_URL",
-            "jdbc:h2:file:./data/devassistant;AUTO_SERVER=TRUE");
+    private static final String URL = buildDatabaseUrl();
+
+    private static String buildDatabaseUrl() {
+
+        String configuredUrl = System.getenv("DEVASSISTANT_DB_URL");
+
+        if (configuredUrl != null && !configuredUrl.isBlank()) {
+            return configuredUrl;
+        }
+
+        Path dataDirectory = Path.of(
+                System.getProperty("user.home"),
+                ".devassistant",
+                "data"
+        );
+
+        try {
+            Files.createDirectories(dataDirectory);
+        } catch (IOException e) {
+            throw new IllegalStateException(
+                    "Could not create database directory.", e
+            );
+        }
+
+        String databasePath = dataDirectory
+                .resolve("devassistant")
+                .toAbsolutePath()
+                .toString()
+                .replace('\\', '/');
+
+        return "jdbc:h2:file:" + databasePath + ";AUTO_SERVER=TRUE";
+    }
     private static final String USER = System.getenv().getOrDefault("DEVASSISTANT_DB_USER", "sa");
     private static final String PASSWORD = System.getenv().getOrDefault("DEVASSISTANT_DB_PASSWORD", "");
 

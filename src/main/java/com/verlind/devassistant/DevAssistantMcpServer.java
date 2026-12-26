@@ -54,6 +54,9 @@ public final class DevAssistantMcpServer {
                 .toolCall(tool("project_summary", "Return task counts grouped by status for a project.",
                         schema(Map.of("project_id", integerField("Project ID")), "project_id")),
                         (exchange, request) -> projectSummary(request.arguments()))
+                .toolCall(tool("export_tasks_to_excel", "Export a project's tasks to an Excel file with a status drop-down.",
+                        schema(Map.of("project_id", integerField("Project ID")), "project_id")),
+                        (exchange, request) -> exportTasksToExcel(request.arguments()))
                 .build();
 
         // Keep a reference for the lifetime of the process. STDIO is the MCP protocol channel.
@@ -310,6 +313,18 @@ public final class DevAssistantMcpServer {
         } catch (SQLException e) {
             System.err.println("Database error while creating project: " + e.getMessage());
             return error("Could not create project. Please check the input and try again.");
+        }
+    }
+
+    private static CallToolResult exportTasksToExcel(Map<String, Object> args) {
+        try (Connection c = Database.connect()) {
+            long projectId = requiredLong(args, "project_id");
+            return text("Excel file created: " + ExcelExporter.export(c, projectId).toAbsolutePath());
+        } catch (IllegalArgumentException e) {
+            return error(e.getMessage());
+        } catch (SQLException | java.io.IOException e) {
+            System.err.println("Error while exporting to Excel: " + e.getMessage());
+            return error("Could not create the Excel file.");
         }
     }
 
