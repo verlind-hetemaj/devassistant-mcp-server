@@ -1,0 +1,26 @@
+{
+  "manifest_version": "0.3",
+  "name": "devassistant",
+  "version": "1.0.0",
+  "description": "Track projects and tasks, and scan project folders",
+  "author": { "name": "Verlind Hetemaj" },
+  "server": {
+    "type": "binary",
+    "entry_point": "devassistant.jar",
+    "mcp_config": {
+      "command": "java",
+      "args": ["-jar", "${__dirname}/devassistant.jar"],
+      "env": {
+        "DEVASSISTANT_ALLOWED_ROOTS": "${user_config.project_folder}"
+      }
+    }
+  },
+  "user_config": {
+    "project_folder": {
+      "type": "directory",
+      "title": "Project folder",
+      "description": "The folder DevAssistant is allowed to scan",
+      "required": true
+    }
+  }
+}
