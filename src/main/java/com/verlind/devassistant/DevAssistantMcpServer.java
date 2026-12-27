@@ -1,5 +1,7 @@
 package com.verlind.devassistant;
 
+import com.verlind.devassistant.filesystem.PathGuard;
+import com.verlind.devassistant.scanner.ProjectScanner;
 import io.modelcontextprotocol.json.McpJsonDefaults;
 import io.modelcontextprotocol.server.McpServer;
 import io.modelcontextprotocol.server.McpSyncServer;
@@ -57,6 +59,9 @@ public final class DevAssistantMcpServer {
                 .toolCall(tool("export_tasks_to_excel", "Export a project's tasks to an Excel file with a status drop-down.",
                         schema(Map.of("project_id", integerField("Project ID")), "project_id")),
                         (exchange, request) -> exportTasksToExcel(request.arguments()))
+                .toolCall(tool("scan_project", "Scan an allowed project directory and return file statistics and languages.",
+                        schema(Map.of("path", stringField("Absolute path of the project directory")), "path")),
+                        (exchange, request) -> scanProject(request.arguments()))
                 .build();
 
         // Keep a reference for the lifetime of the process. STDIO is the MCP protocol channel.
@@ -172,8 +177,8 @@ public final class DevAssistantMcpServer {
             }
             return text(found ? out.toString() : "No projects yet. Use create_project to add one.");
         } catch (SQLException e) {
-            System.err.println("Database error while creating project: " + e.getMessage());
-            return error("Could not create project. Please check the input and try again.");
+            System.err.println("Database error while listing projects: " + e.getMessage());
+            return error("Could not list projects. Please try again.");
         }
     }
 
@@ -203,8 +208,8 @@ public final class DevAssistantMcpServer {
         } catch (IllegalArgumentException e) {
             return error(e.getMessage());
         } catch (SQLException e) {
-            System.err.println("Database error while creating project: " + e.getMessage());
-            return error("Could not create project. Please check the input and try again.");
+            System.err.println("Database error while creating task: " + e.getMessage());
+            return error("Could not create the task. Please try again.");
         }
     }
 
@@ -216,7 +221,11 @@ public final class DevAssistantMcpServer {
         Long validatedProjectId = null;
         String validatedStatus = null;
         if (projectId != null) {
-            validatedProjectId = requiredLong(args, "project_id");
+            try {
+                validatedProjectId = requiredLong(args, "project_id");
+            } catch (IllegalArgumentException e) {
+                return error(e.getMessage());
+            }
         }
         if (status != null) {
             if (!(status instanceof String value)) {
@@ -258,8 +267,8 @@ public final class DevAssistantMcpServer {
                 return text(found ? out.toString() : "No tasks matched the filters.");
             }
         } catch (SQLException e) {
-            System.err.println("Database error while creating project: " + e.getMessage());
-            return error("Could not create project. Please check the input and try again.");
+            System.err.println("Database error while listing tasks: " + e.getMessage());
+            return error("Could not list tasks. Please try again.");
         }
     }
 
@@ -277,8 +286,8 @@ public final class DevAssistantMcpServer {
         } catch (IllegalArgumentException e) {
             return error(e.getMessage());
         } catch (SQLException e) {
-            System.err.println("Database error while creating project: " + e.getMessage());
-            return error("Could not create project. Please check the input and try again.");
+            System.err.println("Database error while updating task status: " + e.getMessage());
+            return error("Could not update the task status. Please try again.");
         }
     }
 
@@ -311,8 +320,8 @@ public final class DevAssistantMcpServer {
         } catch (IllegalArgumentException e) {
             return error(e.getMessage());
         } catch (SQLException e) {
-            System.err.println("Database error while creating project: " + e.getMessage());
-            return error("Could not create project. Please check the input and try again.");
+            System.err.println("Database error while building project summary: " + e.getMessage());
+            return error("Could not build the project summary. Please try again.");
         }
     }
 
@@ -325,6 +334,19 @@ public final class DevAssistantMcpServer {
         } catch (SQLException | java.io.IOException e) {
             System.err.println("Error while exporting to Excel: " + e.getMessage());
             return error("Could not create the Excel file.");
+        }
+    }
+
+    private static CallToolResult scanProject(Map<String, Object> args) {
+        try {
+            PathGuard guard = PathGuard.fromConfig(System.getenv("DEVASSISTANT_ALLOWED_ROOTS"));
+            java.nio.file.Path root = guard.resolveDirectory(requiredString(args, "path"));
+            return text(new ProjectScanner(20_000).scan(root).toText());
+        } catch (IllegalArgumentException e) {
+            return error(e.getMessage());
+        } catch (java.io.IOException e) {
+            System.err.println("Error while scanning project: " + e.getMessage());
+            return error("Could not scan the directory. Check that it exists and is readable.");
         }
     }
 
