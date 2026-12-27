@@ -45,7 +45,14 @@ public final class ProjectScanner {
             Map.entry("swift", "Swift"),
             Map.entry("json", "JSON"),
             Map.entry("xml", "XML"),
-            Map.entry("md", "Markdown"));
+            Map.entry("md", "Markdown"),
+            Map.entry("jpg", "JPEG image"),
+            Map.entry("jpeg", "JPEG image"),
+            Map.entry("png", "PNG image"),
+            Map.entry("gif", "GIF image"),
+            Map.entry("webp", "WebP image"),
+            Map.entry("svg", "SVG image"),
+            Map.entry("ico", "Icon"));
 
     private final int maxFiles;
 
