@@ -1,5 +1,5 @@
 package com.verlind.devassistant;
-
+import com.verlind.devassistant.document.DocumentService;
 import com.verlind.devassistant.filesystem.PathGuard;
 import com.verlind.devassistant.scanner.ProjectScanner;
 import com.verlind.devassistant.scanner.ProjectStructure;
@@ -66,6 +66,29 @@ public final class DevAssistantMcpServer {
                 .toolCall(tool("get_project_structure", "Return the folder and file tree of an allowed project directory.",
                                 schema(Map.of("path", stringField("Absolute path of the project directory")), "path")),
                         (exchange, request) -> getProjectStructure(request.arguments()))
+                .toolCall(tool("get_document_outline", "Size and numbered sections of a PDF, Office or text file.",
+                                schema(Map.of("path", stringField("Full file path"),
+                                        "start", integerField("First section")), "path")),
+                        (exchange, request) -> document(() -> DocumentService.outline(
+                                requiredString(request.arguments(), "path"), number(request.arguments(), "start", 1))))
+                .toolCall(tool("search_document", "Keyword search inside a document.",
+                                schema(Map.of("path", stringField("Full file path"), "query", stringField("Word or phrase"),
+                                        "skip", integerField("Matches to skip")), "path", "query")),
+                        (exchange, request) -> document(() -> DocumentService.search(
+                                requiredString(request.arguments(), "path"), requiredString(request.arguments(), "query"),
+                                number(request.arguments(), "skip", 0))))
+                .toolCall(tool("read_document_section", "Read one page, slide, sheet or section.",
+                                schema(Map.of("path", stringField("Full file path"), "section", integerField("Section number"),
+                                        "offset", integerField("Continue from character")), "path", "section")),
+                        (exchange, request) -> document(() -> DocumentService.section(
+                                requiredString(request.arguments(), "path"), number(request.arguments(), "section", 1),
+                                number(request.arguments(), "offset", 0))))
+                .toolCall(tool("read_excel_range", "Read a cell range from an Excel sheet.",
+                                schema(Map.of("path", stringField("Full file path"), "sheet", stringField("Sheet name"),
+                                        "range", stringField("For example A1:D20")), "path", "sheet", "range")),
+                        (exchange, request) -> document(() -> DocumentService.excelRange(
+                                requiredString(request.arguments(), "path"), requiredString(request.arguments(), "sheet"),
+                                requiredString(request.arguments(), "range"))))
                 .build();
 
         // Keep a reference for the lifetime of the process. STDIO is the MCP protocol channel.
@@ -391,4 +414,22 @@ public final class DevAssistantMcpServer {
     }
 
     private static String nullSafe(String value) { return value == null ? "" : value; }
+
+    private interface DocumentCall { String run() throws java.io.IOException; }
+
+    private static CallToolResult document(DocumentCall call) {
+        try {
+            return text(call.run());
+        } catch (IllegalArgumentException e) {
+            return error(e.getMessage());
+        } catch (java.io.IOException e) {
+            System.err.println("Document error: " + e.getClass().getSimpleName());
+            return error("Could not read the document.");
+        }
+    }
+
+    private static int number(Map<String, Object> args, String key, int fallback) {
+        Object value = args.get(key);
+        return value instanceof Number n ? n.intValue() : fallback;
+    }
 }
