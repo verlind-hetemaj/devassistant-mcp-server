@@ -19,13 +19,33 @@ public final class ProjectScanner {
             "build", "dist", "out", "bin", "obj", ".idea", ".gradle", ".venv", "venv", "__pycache__");
 
     private static final Map<String, String> LANGUAGES = Map.ofEntries(
-            Map.entry("java", "Java"), Map.entry("py", "Python"),
-            Map.entry("js", "JavaScript"), Map.entry("jsx", "JavaScript"),
-            Map.entry("mjs", "JavaScript"), Map.entry("cjs", "JavaScript"),
-            Map.entry("ts", "TypeScript"), Map.entry("tsx", "TypeScript"),
-            Map.entry("php", "PHP"), Map.entry("cs", "C#"),
-            Map.entry("cpp", "C++"), Map.entry("cc", "C++"),
-            Map.entry("cxx", "C++"), Map.entry("hpp", "C++"));
+            Map.entry("java", "Java"),
+            Map.entry("py", "Python"),
+            Map.entry("js", "JavaScript"),
+            Map.entry("jsx", "JavaScript"),
+            Map.entry("mjs", "JavaScript"),
+            Map.entry("cjs", "JavaScript"),
+            Map.entry("ts", "TypeScript"),
+            Map.entry("tsx", "TypeScript"),
+            Map.entry("php", "PHP"),
+            Map.entry("cs", "C#"),
+            Map.entry("cpp", "C++"),
+            Map.entry("cc", "C++"),
+            Map.entry("cxx", "C++"),
+            Map.entry("hpp", "C++"),
+            Map.entry("html", "HTML"),
+            Map.entry("htm", "HTML"),
+            Map.entry("css", "CSS"),
+            Map.entry("c", "C"),
+            Map.entry("h", "C/C++ header"),
+            Map.entry("sql", "SQL"),
+            Map.entry("kt", "Kotlin"),
+            Map.entry("go", "Go"),
+            Map.entry("rb", "Ruby"),
+            Map.entry("swift", "Swift"),
+            Map.entry("json", "JSON"),
+            Map.entry("xml", "XML"),
+            Map.entry("md", "Markdown"));
 
     private final int maxFiles;
 
