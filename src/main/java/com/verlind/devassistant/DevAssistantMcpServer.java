@@ -2,6 +2,7 @@ package com.verlind.devassistant;
 
 import com.verlind.devassistant.filesystem.PathGuard;
 import com.verlind.devassistant.scanner.ProjectScanner;
+import com.verlind.devassistant.scanner.ProjectStructure;
 import io.modelcontextprotocol.json.McpJsonDefaults;
 import io.modelcontextprotocol.server.McpServer;
 import io.modelcontextprotocol.server.McpSyncServer;
@@ -62,6 +63,9 @@ public final class DevAssistantMcpServer {
                 .toolCall(tool("scan_project", "Scan an allowed project directory and return file statistics and languages.",
                         schema(Map.of("path", stringField("Absolute path of the project directory")), "path")),
                         (exchange, request) -> scanProject(request.arguments()))
+                .toolCall(tool("get_project_structure", "Return the folder and file tree of an allowed project directory.",
+                                schema(Map.of("path", stringField("Absolute path of the project directory")), "path")),
+                        (exchange, request) -> getProjectStructure(request.arguments()))
                 .build();
 
         // Keep a reference for the lifetime of the process. STDIO is the MCP protocol channel.
@@ -347,6 +351,19 @@ public final class DevAssistantMcpServer {
         } catch (java.io.IOException e) {
             System.err.println("Error while scanning project: " + e.getMessage());
             return error("Could not scan the directory. Check that it exists and is readable.");
+        }
+    }
+
+    private static CallToolResult getProjectStructure(Map<String, Object> args) {
+        try {
+            PathGuard guard = PathGuard.fromConfig(System.getenv("DEVASSISTANT_ALLOWED_ROOTS"));
+            java.nio.file.Path root = guard.resolveDirectory(requiredString(args, "path"));
+            return text(new ProjectStructure(4, 500).build(root));
+        } catch (IllegalArgumentException e) {
+            return error(e.getMessage());
+        } catch (java.io.IOException e) {
+            System.err.println("Error while reading project structure: " + e.getMessage());
+            return error("Could not read the directory. Check that it exists and is readable.");
         }
     }
 

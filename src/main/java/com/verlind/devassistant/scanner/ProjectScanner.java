@@ -1,6 +1,7 @@
 package com.verlind.devassistant.scanner;
 
 import com.verlind.devassistant.model.ScanResult;
+import com.verlind.devassistant.scanner.ProjectStructure;
 
 import java.io.IOException;
 import java.nio.file.FileVisitResult;
@@ -15,7 +16,7 @@ import java.util.TreeMap;
 
 /** Walks a project directory and counts its contents. It never opens or changes files. */
 public final class ProjectScanner {
-    private static final Set<String> EXCLUDED = Set.of(".git", "node_modules", "vendor", "target",
+    static final Set<String> EXCLUDED = Set.of(".git", "node_modules", "vendor", "target",
             "build", "dist", "out", "bin", "obj", ".idea", ".gradle", ".venv", "venv", "__pycache__");
 
     private static final Map<String, String> LANGUAGES = Map.ofEntries(
