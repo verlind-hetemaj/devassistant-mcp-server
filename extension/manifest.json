@@ -11,7 +11,8 @@
       "command": "java",
       "args": ["-jar", "${__dirname}/devassistant.jar"],
       "env": {
-        "DEVASSISTANT_ALLOWED_ROOTS": "${user_config.project_folder}"
+        "DEVASSISTANT_ALLOWED_ROOTS": "${user_config.project_folder}",
+        "DEVASSISTANT_TESSERACT": "C:\\Program Files\\Tesseract-OCR\\tesseract.exe"
       }
     }
   },
