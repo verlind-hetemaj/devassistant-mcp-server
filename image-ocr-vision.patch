@@ -1,0 +1,276 @@
+diff --git a/src/main/java/com/verlind/devassistant/DevAssistantMcpServer.java b/src/main/java/com/verlind/devassistant/DevAssistantMcpServer.java
+index a0a2eb8..db2fdaa 100644
+--- a/src/main/java/com/verlind/devassistant/DevAssistantMcpServer.java
++++ b/src/main/java/com/verlind/devassistant/DevAssistantMcpServer.java
+@@ -1,6 +1,7 @@
+ package com.verlind.devassistant;
+ import com.verlind.devassistant.document.DocumentService;
+ import com.verlind.devassistant.filesystem.PathGuard;
++import com.verlind.devassistant.scanner.ImageService;
+ import com.verlind.devassistant.scanner.ProjectScanner;
+ import com.verlind.devassistant.scanner.ProjectStructure;
+ import io.modelcontextprotocol.json.McpJsonDefaults;
+@@ -60,9 +61,17 @@ public final class DevAssistantMcpServer {
+                 .toolCall(tool("export_tasks_to_excel", "Export a project's tasks to an Excel file with a status drop-down.",
+                         schema(Map.of("project_id", integerField("Project ID")), "project_id")),
+                         (exchange, request) -> exportTasksToExcel(request.arguments()))
+-                .toolCall(tool("scan_project", "Scan an allowed project directory and return file statistics and languages.",
+-                        schema(Map.of("path", stringField("Absolute path of the project directory")), "path")),
++                .toolCall(tool("scan_project", "Scan an allowed project directory and return file statistics and languages. "
++                                + "Set read_images to also get the text inside its images (local OCR).",
++                        schema(Map.of("path", stringField("Absolute path of the project directory"),
++                                "read_images", Map.of("type", "boolean", "description", "Also OCR the images"),
++                                "image_skip", integerField("Images to skip")), "path")),
+                         (exchange, request) -> scanProject(request.arguments()))
++                .toolCall(tool("read_image", "Get the size, text and a short description of one image, using local tools.",
++                                schema(Map.of("path", stringField("Full image path")), "path")),
++                        (exchange, request) -> document(() -> ImageService.read(
++                                requiredString(request.arguments(), "path"),
++                                PathGuard.fromConfig(System.getenv("DEVASSISTANT_ALLOWED_ROOTS")))))
+                 .toolCall(tool("get_project_structure", "Return the folder and file tree of an allowed project directory.",
+                                 schema(Map.of("path", stringField("Absolute path of the project directory")), "path")),
+                         (exchange, request) -> getProjectStructure(request.arguments()))
+@@ -368,7 +377,11 @@ public final class DevAssistantMcpServer {
+         try {
+             PathGuard guard = PathGuard.fromConfig(System.getenv("DEVASSISTANT_ALLOWED_ROOTS"));
+             java.nio.file.Path root = guard.resolveDirectory(requiredString(args, "path"));
+-            return text(new ProjectScanner(20_000).scan(root).toText());
++            String report = new ProjectScanner(20_000).scan(root).toText();
++            if (Boolean.TRUE.equals(args.get("read_images"))) {
++                report += "\n\n" + ImageService.scan(root, number(args, "image_skip", 0));
++            }
++            return text(report);
+         } catch (IllegalArgumentException e) {
+             return error(e.getMessage());
+         } catch (java.io.IOException e) {
+diff --git a/src/main/java/com/verlind/devassistant/scanner/ImageService.java b/src/main/java/com/verlind/devassistant/scanner/ImageService.java
+new file mode 100644
+index 0000000..96702a1
+--- /dev/null
++++ b/src/main/java/com/verlind/devassistant/scanner/ImageService.java
+@@ -0,0 +1,145 @@
++package com.verlind.devassistant.scanner;
++
++import com.verlind.devassistant.filesystem.PathGuard;
++
++import javax.imageio.ImageIO;
++import javax.imageio.ImageReader;
++import javax.imageio.stream.ImageInputStream;
++import java.io.IOException;
++import java.nio.charset.StandardCharsets;
++import java.nio.file.*;
++import java.nio.file.attribute.BasicFileAttributes;
++import java.util.*;
++import java.util.concurrent.TimeUnit;
++
++/** Reads the text inside images with a local Tesseract install. No image bytes are returned. */
++public final class ImageService {
++    private static final Set<String> TYPES = Set.of("png", "jpg", "jpeg", "gif", "bmp", "tif", "tiff", "webp");
++    private static final long MAX_BYTES = 25L * 1024 * 1024;
++    private static final int PAGE = 10;
++    private static final int MAX_CHARS_ONE = 4000;
++    private static final int MAX_CHARS_MANY = 400;
++
++    private ImageService() { }
++
++    public static String read(String path, PathGuard guard) throws IOException {
++        Path file = Path.of(path).toAbsolutePath().normalize();
++        if (file.getParent() == null || !isImage(file)) {
++            throw new IllegalArgumentException("Give the full path of a png, jpg, gif, bmp, tiff or webp file.");
++        }
++        Path safe = guard.resolveDirectory(file.getParent().toString()).resolve(file.getFileName());
++        if (!Files.isRegularFile(safe, LinkOption.NOFOLLOW_LINKS)) {
++            throw new IllegalArgumentException("File not found.");
++        }
++        String report = describe(safe, safe.getFileName().toString(), MAX_CHARS_ONE);
++        return report + "Looks like: " + VisionService.describe(safe) + "\n";
++    }
++
++    /** OCR for the images of a project, PAGE at a time, starting after 'skip' images. */
++    public static String scan(Path root, int skip) throws IOException {
++        List<Path> images = find(root);
++        int from = Math.max(0, Math.min(skip, images.size()));
++        int to = Math.min(from + PAGE, images.size());
++        StringBuilder out = new StringBuilder("Images found: " + images.size() + "\n");
++        for (Path image : images.subList(from, to)) {
++            String name = root.relativize(image).toString();
++            try {
++                out.append(describe(image, name, MAX_CHARS_MANY));
++            } catch (IOException | IllegalArgumentException e) {
++                out.append("## ").append(name).append("\n(").append(e.getMessage()).append(")\n");
++            }
++        }
++        if (to < images.size()) out.append("More: image_skip=").append(to);
++        return out.toString();
++    }
++
++    private static List<Path> find(Path root) throws IOException {
++        List<Path> images = new ArrayList<>();
++        Files.walkFileTree(root, new SimpleFileVisitor<>() {
++            @Override
++            public FileVisitResult preVisitDirectory(Path dir, BasicFileAttributes attrs) {
++                if (!dir.equals(root) && (attrs.isOther() || ProjectScanner.EXCLUDED.contains(
++                        dir.getFileName().toString().toLowerCase(Locale.ROOT)))) {
++                    return FileVisitResult.SKIP_SUBTREE;
++                }
++                return FileVisitResult.CONTINUE;
++            }
++
++            @Override
++            public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) {
++                if (attrs.isRegularFile() && isImage(file)) images.add(file);
++                return images.size() < 500 ? FileVisitResult.CONTINUE : FileVisitResult.TERMINATE;
++            }
++
++            @Override
++            public FileVisitResult visitFileFailed(Path file, IOException e) {
++                return FileVisitResult.CONTINUE;
++            }
++        });
++        Collections.sort(images);
++        return images;
++    }
++
++    private static boolean isImage(Path file) {
++        String name = file.getFileName().toString().toLowerCase(Locale.ROOT);
++        return TYPES.contains(name.substring(name.lastIndexOf('.') + 1));
++    }
++
++    private static String describe(Path file, String name, int maxChars) throws IOException {
++        long size = Files.size(file);
++        if (size > MAX_BYTES) throw new IllegalArgumentException("Image is larger than 25 MB.");
++        String text = ocr(file).replaceAll("[ \\t]+", " ").replaceAll("\\s*\\n\\s*", "\n").strip();
++        if (text.length() > maxChars) text = text.substring(0, maxChars) + "... (cut, use read_image)";
++        return "## " + name + " | " + dimensions(file) + " | " + size / 1024 + " KB\n"
++                + (text.isEmpty() ? "(no text detected)" : text) + "\n";
++    }
++
++    private static String dimensions(Path file) {
++        try (ImageInputStream in = ImageIO.createImageInputStream(file.toFile())) {
++            Iterator<ImageReader> readers = ImageIO.getImageReaders(in);
++            if (!readers.hasNext()) return "size unknown";
++            ImageReader reader = readers.next();
++            try {
++                reader.setInput(in);
++                return reader.getWidth(0) + "x" + reader.getHeight(0);
++            } finally {
++                reader.dispose();
++            }
++        } catch (IOException | RuntimeException e) {
++            return "size unknown";
++        }
++    }
++
++    private static String ocr(Path file) throws IOException {
++        String command = System.getenv().getOrDefault("DEVASSISTANT_TESSERACT", "tesseract");
++        String language = System.getenv().getOrDefault("DEVASSISTANT_OCR_LANG", "eng");
++        // Output goes to a temp file: the server's own stdout is reserved for MCP messages.
++        Path result = Files.createTempFile("ocr", ".txt");
++        try {
++            ProcessBuilder builder = new ProcessBuilder(command, file.toString(), "stdout", "-l", language)
++                    .redirectOutput(result.toFile())
++                    .redirectError(ProcessBuilder.Redirect.DISCARD);
++            builder.environment().put("OMP_THREAD_LIMIT", "1");
++            Process process;
++            try {
++                process = builder.start();
++            } catch (IOException e) {
++                throw new IllegalArgumentException("Tesseract not found. Install it or set DEVASSISTANT_TESSERACT.");
++            }
++            try {
++                if (!process.waitFor(30, TimeUnit.SECONDS)) {
++                    process.destroyForcibly();
++                    throw new IOException("OCR timed out");
++                }
++            } catch (InterruptedException e) {
++                process.destroyForcibly();
++                Thread.currentThread().interrupt();
++                throw new IOException("OCR interrupted");
++            }
++            if (process.exitValue() != 0) throw new IOException("OCR failed, check the image and language");
++            return new String(Files.readAllBytes(result), StandardCharsets.UTF_8);
++        } finally {
++            Files.deleteIfExists(result);
++        }
++    }
++}
+diff --git a/src/main/java/com/verlind/devassistant/scanner/VisionService.java b/src/main/java/com/verlind/devassistant/scanner/VisionService.java
+new file mode 100644
+index 0000000..4534a0f
+--- /dev/null
++++ b/src/main/java/com/verlind/devassistant/scanner/VisionService.java
+@@ -0,0 +1,74 @@
++package com.verlind.devassistant.scanner;
++
++import io.modelcontextprotocol.json.McpJsonDefaults;
++
++import javax.imageio.ImageIO;
++import java.awt.Color;
++import java.awt.Graphics2D;
++import java.awt.RenderingHints;
++import java.awt.image.BufferedImage;
++import java.io.ByteArrayOutputStream;
++import java.io.IOException;
++import java.net.URI;
++import java.net.http.HttpClient;
++import java.net.http.HttpRequest;
++import java.net.http.HttpResponse;
++import java.nio.file.Path;
++import java.time.Duration;
++import java.util.Base64;
++import java.util.List;
++import java.util.Map;
++
++/** Asks a vision model running locally in Ollama what a picture shows. */
++final class VisionService {
++    private static final int MAX_SIDE = 768;
++
++    private VisionService() { }
++
++    static String describe(Path file) throws IOException {
++        String model = System.getenv().getOrDefault("DEVASSISTANT_VISION_MODEL", "moondream");
++        // Fixed to this computer, so pictures cannot be sent anywhere else.
++        URI url = URI.create("http://127.0.0.1:11434/api/generate");
++        String body = McpJsonDefaults.getMapper().writeValueAsString(Map.of(
++                "model", model,
++                "prompt", "Describe this image in one or two sentences.",
++                "images", List.of(Base64.getEncoder().encodeToString(shrink(file))),
++                "stream", false));
++        HttpRequest request = HttpRequest.newBuilder(url)
++                .timeout(Duration.ofSeconds(50))
++                .header("Content-Type", "application/json")
++                .POST(HttpRequest.BodyPublishers.ofString(body))
++                .build();
++        try {
++            HttpResponse<String> response = HttpClient.newHttpClient()
++                    .send(request, HttpResponse.BodyHandlers.ofString());
++            if (response.statusCode() != 200) {
++                return "(vision model error " + response.statusCode() + ", try: ollama pull " + model + ")";
++            }
++            Object answer = McpJsonDefaults.getMapper().readValue(response.body(), Map.class).get("response");
++            return answer == null || answer.toString().isBlank() ? "(no description)" : answer.toString().strip();
++        } catch (InterruptedException e) {
++            Thread.currentThread().interrupt();
++            return "(description interrupted)";
++        } catch (IOException e) {
++            return "(vision model not reachable or too slow, is Ollama running?)";
++        }
++    }
++
++    /** A smaller JPEG is faster for the model to process. */
++    private static byte[] shrink(Path file) throws IOException {
++        BufferedImage source = ImageIO.read(file.toFile());
++        if (source == null) throw new IllegalArgumentException("This image format cannot be described.");
++        double scale = Math.min(1.0, (double) MAX_SIDE / Math.max(source.getWidth(), source.getHeight()));
++        int width = Math.max(1, (int) (source.getWidth() * scale));
++        int height = Math.max(1, (int) (source.getHeight() * scale));
++        BufferedImage small = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
++        Graphics2D g = small.createGraphics();
++        g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
++        g.drawImage(source, 0, 0, width, height, Color.WHITE, null);
++        g.dispose();
++        ByteArrayOutputStream out = new ByteArrayOutputStream();
++        ImageIO.write(small, "jpg", out);
++        return out.toByteArray();
++    }
++}

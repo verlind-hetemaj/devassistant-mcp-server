@@ -1,6 +1,7 @@
 package com.verlind.devassistant;
 import com.verlind.devassistant.document.DocumentService;
 import com.verlind.devassistant.filesystem.PathGuard;
+import com.verlind.devassistant.scanner.ImageService;
 import com.verlind.devassistant.scanner.ProjectScanner;
 import com.verlind.devassistant.scanner.ProjectStructure;
 import io.modelcontextprotocol.json.McpJsonDefaults;
@@ -60,9 +61,17 @@ public final class DevAssistantMcpServer {
                 .toolCall(tool("export_tasks_to_excel", "Export a project's tasks to an Excel file with a status drop-down.",
                         schema(Map.of("project_id", integerField("Project ID")), "project_id")),
                         (exchange, request) -> exportTasksToExcel(request.arguments()))
-                .toolCall(tool("scan_project", "Scan an allowed project directory and return file statistics and languages.",
-                        schema(Map.of("path", stringField("Absolute path of the project directory")), "path")),
+                .toolCall(tool("scan_project", "Scan an allowed project directory and return file statistics and languages. "
+                                + "Set read_images to also get the text inside its images (local OCR).",
+                        schema(Map.of("path", stringField("Absolute path of the project directory"),
+                                "read_images", Map.of("type", "boolean", "description", "Also OCR the images"),
+                                "image_skip", integerField("Images to skip")), "path")),
                         (exchange, request) -> scanProject(request.arguments()))
+                .toolCall(tool("read_image", "Get the size, text and a short description of one image, using local tools.",
+                                schema(Map.of("path", stringField("Full image path")), "path")),
+                        (exchange, request) -> document(() -> ImageService.read(
+                                requiredString(request.arguments(), "path"),
+                                PathGuard.fromConfig(System.getenv("DEVASSISTANT_ALLOWED_ROOTS")))))
                 .toolCall(tool("get_project_structure", "Return the folder and file tree of an allowed project directory.",
                                 schema(Map.of("path", stringField("Absolute path of the project directory")), "path")),
                         (exchange, request) -> getProjectStructure(request.arguments()))
@@ -368,7 +377,11 @@ public final class DevAssistantMcpServer {
         try {
             PathGuard guard = PathGuard.fromConfig(System.getenv("DEVASSISTANT_ALLOWED_ROOTS"));
             java.nio.file.Path root = guard.resolveDirectory(requiredString(args, "path"));
-            return text(new ProjectScanner(20_000).scan(root).toText());
+            String report = new ProjectScanner(20_000).scan(root).toText();
+            if (Boolean.TRUE.equals(args.get("read_images"))) {
+                report += "\n\n" + ImageService.scan(root, number(args, "image_skip", 0));
+            }
+            return text(report);
         } catch (IllegalArgumentException e) {
             return error(e.getMessage());
         } catch (java.io.IOException e) {
