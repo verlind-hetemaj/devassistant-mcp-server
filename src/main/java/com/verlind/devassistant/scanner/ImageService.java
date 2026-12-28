@@ -110,7 +110,7 @@ public final class ImageService {
         }
     }
 
-    private static String ocr(Path file) throws IOException {
+    public static String ocr(Path file) throws IOException {
         String command = System.getenv().getOrDefault("DEVASSISTANT_TESSERACT", "tesseract");
         String language = System.getenv().getOrDefault("DEVASSISTANT_OCR_LANG", "eng");
         // Output goes to a temp file: the server's own stdout is reserved for MCP messages.

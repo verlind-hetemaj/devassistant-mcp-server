@@ -93,7 +93,10 @@ public final class DocumentService {
         List<Chunk> cached = CACHE.get(key);
         if (cached != null) return cached;
         try {
-            List<Chunk> chunks = readerFor(file).read(file);
+            List<Chunk> chunks = new java.util.ArrayList<>(readerFor(file).read(file));
+            if (file.getFileName().toString().toLowerCase(Locale.ROOT).matches(".*\\.(docx|xlsx|pptx)")) {
+                chunks.addAll(EmbeddedImages.read(file));
+            }
             CACHE.put(key, chunks);
             return chunks;
         } catch (IllegalArgumentException e) {
