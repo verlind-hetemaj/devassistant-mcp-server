@@ -26,6 +26,7 @@ public final class DevAssistantMcpServer {
     private DevAssistantMcpServer() { }
 
     public static void main(String[] args) throws Exception {
+        System.setProperty("h2.bindAddress", "127.0.0.1");
         Database.initialize();
         StdioServerTransportProvider transport =
                 new StdioServerTransportProvider(McpJsonDefaults.getMapper());
