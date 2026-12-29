@@ -44,9 +44,17 @@ Build and dependency folders such as `.git`, `node_modules` and `target` are ski
 
 ## Install from the ZIP
 
-No Maven and no building needed. The ZIP already contains the packaged server.
+### Windows: one double-click
 
-### 1. Install the requirements
+1. Install [Claude Desktop](https://claude.ai/download).
+2. On GitHub, click **Code → Download ZIP** and extract it.
+3. Double-click `install.bat`.
+
+It installs Java 21 and Tesseract if missing, offers Ollama for picture descriptions, asks which folder DevAssistant may read, and adds it to Claude Desktop. You need internet access and may be asked to approve the installers. If you use this, skip the manual steps below.
+
+### Manual install
+
+#### 1. Install the requirements
 
 | Software | Needed for | Required? |
 |---|---|---|
@@ -67,11 +75,11 @@ For picture descriptions, install Ollama and download the default model:
 ollama pull moondream
 ```
 
-### 2. Download and extract
+#### 2. Download and extract
 
 On GitHub, click **Code → Download ZIP**, then extract it.
 
-### 3. Add it to Claude Desktop
+#### 3. Add it to Claude Desktop
 
 **Option A: the extension (easiest, Windows)**
 
@@ -105,7 +113,7 @@ On macOS or Linux, use normal paths, separate folders with `:` instead of `;`, a
 
 Restart Claude Desktop completely. Use only one of the two options, so the server is not added twice.
 
-### 4. Try it
+#### 4. Try it
 
 Put a PDF in your allowed folder and ask:
 
