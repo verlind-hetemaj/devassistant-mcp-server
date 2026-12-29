@@ -41,6 +41,9 @@ $dialog.Description = 'Choose the folder DevAssistant is allowed to read'
 if ($dialog.ShowDialog() -ne 'OK') { throw "No folder chosen. Nothing was configured." }
 $folder = $dialog.SelectedPath
 
+if ($folder -eq [IO.Path]::GetPathRoot($folder) -or $folder -eq $env:USERPROFILE) {
+    throw "Choose a smaller folder, not a whole drive or your user folder."
+}
 # 3. Copy the server to a permanent place
 Read-Host "Quit Claude Desktop completely (tray icon > Quit), then press Enter"
 $target = "$env:LOCALAPPDATA\DevAssistant"
